@@ -1,11 +1,11 @@
-# Nur für das direkt in Portainer gebaute lokale Image.
-# Für das öffentliche GHCR-Image portainer-ghcr-stack.yml verwenden.
+# Portainer-Stack: Stacks > Add stack > Web editor, Inhalt einfügen und unter
+# "Environment variables" die Amazon- und Pushover-Zugangsdaten eintragen.
 name: asin-product-watch
 
 services:
   asin-product-watch:
-    image: asin-product-watch:local
-    pull_policy: never
+    image: ghcr.io/vdite/asin-product-watch:latest
+    pull_policy: always
     container_name: asin-product-watch
     restart: unless-stopped
     ports:

@@ -2,8 +2,8 @@ name: asin-product-watch
 
 services:
   asin-product-watch:
-    build: .
-    image: asin-product-watch:latest
+    image: ghcr.io/vdite/asin-product-watch:latest
+    pull_policy: always
     container_name: asin-product-watch
     restart: unless-stopped
     ports:

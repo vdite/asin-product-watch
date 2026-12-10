@@ -65,46 +65,48 @@ Access requires a fully accepted Amazon Associates account. Amazon currently req
 
 Credentials are only read from the container environment. They are never written to `config.json` or `state.json` and are never shown in the web interface.
 
-## Installation on ZimaOS
+## Installation
 
-Prerequisite: the multi-arch image `ghcr.io/vdite/asin-product-watch:latest` has been published by the included GitHub workflow.
+The ready-made multi-arch image `ghcr.io/vdite/asin-product-watch:latest` for `amd64` and `arm64` is publicly available in the GitHub Container Registry. There is nothing to build. The easiest way to create your YAML is the [YAML generator in the article](https://mizine.de/homeserver/amazon-affiliate-links-pruefen/#Die_YAML_mit_dem_Generator_erstellen) (in German); alternatively, use one of the ready-made files in this repository.
 
-1. In ZimaOS, open **App Store → Install a customized app → Import**.
-2. Paste the contents of [`zimaos-compose.yml`](zimaos-compose.yml).
-3. Fill in the empty Amazon and Pushover environment variables before starting.
-4. Install the app and open `http://<zima-ip>:8644`.
-5. First send a **Pushover test message**, then add ASINs.
+### ZimaOS and CasaOS
+
+1. Download [`zimaos-compose.yml`](zimaos-compose.yml) and fill in the empty Amazon and Pushover environment variables.
+2. In ZimaOS, open **App Store → Install a customized app → Import** and upload the file.
+3. Install the app and open `http://<zima-ip>:8644`.
+4. First send a test message under **Pushover testen** (**Testnachricht senden**), then add ASINs.
 
 Persistent data is stored in `/DATA/AppData/asin-product-watch`. The ZimaOS packaging follows the official Compose plus `x-casaos` format.
 
-### Updating from version 1.0.x
+### Portainer
 
-Version 1.1.0 uses a new app name, container name and data directory. Before switching, export the ASIN list from the old interface and paste it into the input field of the new installation. The Amazon and Pushover environment variables stay the same.
+1. Open **Stacks → Add stack** and enter `asin-product-watch` as the name.
+2. Choose **Web editor** and paste the contents of [`portainer-stack.yml`](portainer-stack.yml).
+3. Under **Environment variables**, add at least `AMAZON_CREDENTIAL_ID`, `AMAZON_CREDENTIAL_SECRET`, `AMAZON_PARTNER_TAG`, `PUSHOVER_APP_TOKEN` and `PUSHOVER_USER_KEY`. For a marketplace other than amazon.de, also set `AMAZON_MARKETPLACE` and `AMAZON_CREDENTIAL_VERSION`.
+4. Choose **Deploy the stack** and open `http://<server-ip>:8644`.
 
-### Portainer without GitHub
+To update, open the stack and choose **Update the stack** with **Re-pull image** enabled.
 
-You can also build the image entirely on the ZimaOS machine. The exact steps, the special upload Dockerfile and the stack file are described in [`PORTAINER.md`](PORTAINER.md) (in German). No registry is needed.
-
-For Portainer with the already published GHCR image, use [`portainer-ghcr-stack.yml`](portainer-ghcr-stack.yml). The local [`portainer-stack.yml`](portainer-stack.yml), on the other hand, deliberately contains `pull_policy: never` and must not be switched to GHCR just by changing the image name.
-
-## Local Docker Compose
+### Docker Compose
 
 ```bash
 cp .env.example .env
 # fill in .env
-docker compose up -d --build
+docker compose up -d
 ```
 
-Then open `http://localhost:8644`. Logs and health check:
+Then open `http://localhost:8644`. Data is stored in the `./data` folder. Logs and health check:
 
 ```bash
 docker compose logs -f
 docker inspect --format '{{json .State.Health}}' asin-product-watch
 ```
 
-## Publishing the image via GitHub
+To update, run `docker compose pull && docker compose up -d`.
 
-The workflow [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml) builds images for `linux/amd64` and `linux/arm64` on every push to `main` and publishes them to GHCR. After the first run you may have to set the created package to **Public** on GitHub so that ZimaOS can pull it without a registry login.
+## Image build
+
+The workflow [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml) builds images for `linux/amd64` and `linux/arm64` on every push to `main` and on `v*` tags and publishes them to GHCR. For your own changes, build the image locally with `docker build -t asin-product-watch .` or check it with the smoke test below.
 
 ## Data and behavior
 
