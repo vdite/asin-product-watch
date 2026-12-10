@@ -1,125 +1,132 @@
+<img src="assets/icon.svg" alt="" width="96" align="right">
+
 # ASIN Product Watch
 
-Eine ZimaOS-/Docker-App, die beliebige ASINs über Amazons **offizielle Creators API** beobachtet und bei Änderungen Pushover-Nachrichten sendet. Die App liest keine Amazon-Shopseiten aus und benötigt keinen Browser-Scraper.
+**English** · [Deutsch](README.de.md)
 
-Die Weboberfläche läuft standardmäßig auf Port **8644**. Dort lassen sich ASINs (keine Links) hinzufügen, entfernen und sofort prüfen.
+Detailed article with screenshots, real-world experience and a YAML generator (in German): [Kostenlose Geniuslink-Alternative prüft Amazon-Affiliate-Links mit der Creators API](https://mizine.de/homeserver/amazon-affiliate-links-pruefen/)
+
+A ZimaOS/Docker app that watches any ASINs through Amazon's **official Creators API** and sends Pushover notifications when something changes. The app does not read Amazon store pages and needs no browser scraper.
+
+The web interface runs on port **8644** by default. There you can add ASINs (not links), remove them and check them right away. The web interface and the notifications are in German.
 
 ## Motivation
 
-Amazon Affiliates sollten regelmäßig prüfen, ob ihre beworbenen Produkte noch verfügbar sind und von der offiziellen API weiterhin mit einem Featured Offer ausgeliefert werden. Fällt ein Produkt aus, verschwindet aus dem Katalog oder liefert Amazon keine verwertbaren Angebotsdaten mehr, können betroffene Affiliate-Links zeitnah entfernt, ersetzt oder auf eine passende Alternative umgestellt werden. Genau dafür wurde ASIN Product Watch gebaut.
+Amazon affiliates should regularly check whether the products they promote are still available and whether the official API still returns a Featured Offer for them. If a product becomes unavailable, disappears from the catalog or Amazon no longer returns usable offer data, the affected affiliate links can be removed, replaced or switched to a suitable alternative quickly. That is what ASIN Product Watch was built for.
 
 > [!WARNING]
-> **Nur im privaten lokalen Netzwerk betreiben.** Die Weboberfläche besitzt keinen Login und keinen Passwortschutz. Port **8644** darf nicht per Router-Portfreigabe, öffentlicher Domain oder öffentlich erreichbarem Reverse Proxy ins Internet gestellt werden.
+> **Only run it on your private local network.** The web interface has no login and no password protection. Do not expose port **8644** to the internet, whether through router port forwarding, a public domain or a publicly reachable reverse proxy.
 
-![ASIN Product Watch mit fiktiven technischen Demo-Produkten](assets/screenshots/dashboard-demo.png)
+![ASIN Product Watch with fictional technical demo products](assets/screenshots/dashboard-demo.png)
 
-*Der Screenshot verwendet ausschließlich fiktive Demo-Produkte und synthetisch erzeugte Produktbilder.*
+*The screenshot uses fictional demo products and synthetically generated product images only.*
 
-## Was überwacht wird
+## What is monitored
 
-- Erreichbarkeit des Produkts über die API
-- Verfügbarkeit und Verfügbarkeitshinweis
-- Preis und Währung
-- Titel, Marke/Hersteller und Parent-ASIN
-- Verkäufer und Zustand des Featured Offers
-- Produktbild, Merkmale, Produktdetails und Klassifizierung
-- Deal-Informationen
-- Export der Watchlist als reine Textdatei mit einer ASIN pro Zeile
+- Whether the product can still be retrieved through the API
+- Availability and availability message
+- Price and currency
+- Title, brand/manufacturer and parent ASIN
+- Seller and condition of the Featured Offer
+- Product image, features, product details and classification
+- Deal information
+- Export of the watchlist as a plain text file with one ASIN per line
 
-Beim ersten Abruf speichert die App einen Startwert. Für ein normal verfügbares Produkt wird dabei absichtlich noch keine Meldung gesendet; ist es bereits bei der Erstprüfung nicht verfügbar, nicht auf Lager oder nicht über die API zugänglich, kommt sofort eine Warnung. Jede spätere Abweichung erzeugt ein Ereignis und eine Pushover-Nachricht. Konnte Pushover vorübergehend nicht erreicht werden, bleibt die Nachricht in einer persistenten Warteschlange und wird bei der nächsten Prüfung erneut versucht.
+On the first check, the app stores a baseline. For a product that is available as usual, no notification is sent at that point on purpose. If it is already unavailable, out of stock or not accessible through the API on the first check, you get a warning immediately. Every later difference creates an event and a Pushover notification. If Pushover could not be reached temporarily, the notification stays in a persistent queue and is retried on the next check.
 
-## Warum Creators API statt PA-API 5?
+## Why the Creators API instead of PA-API 5?
 
-Amazon hat die Product Advertising API 5.0 abgekündigt. Neue und bestehende Integrationen sollen die Creators API verwenden; alte PA-API-Aufrufe können mit HTTP 403 abgewiesen werden. Die Creators API verwendet OAuth 2.0 mit Credential ID, Credential Secret und Credential Version.
+Amazon has deprecated the Product Advertising API 5.0. New and existing integrations are expected to use the Creators API; old PA-API calls may be rejected with HTTP 403. The Creators API uses OAuth 2.0 with a Credential ID, a Credential Secret and a Credential Version.
 
-Offizielle Amazon-Dokumentation:
+Official Amazon documentation:
 
-- [Creators API – Einführung](https://affiliate-program.amazon.com/creatorsapi/docs/en-us/introduction)
-- [Registrierung und Credentials](https://affiliate-program.amazon.com/creatorsapi/docs/en-us/onboarding/register-for-creators-api)
+- [Creators API: introduction](https://affiliate-program.amazon.com/creatorsapi/docs/en-us/introduction)
+- [Registration and credentials](https://affiliate-program.amazon.com/creatorsapi/docs/en-us/onboarding/register-for-creators-api)
 - [GetItems](https://affiliate-program.amazon.com/creatorsapi/docs/en-us/api-reference/operations/get-items)
-- [PA-API-5-Abkündigung](https://affiliate-program.amazon.com/creatorsapi/docs/en-us/paapiv5-deprecation)
+- [PA-API 5 deprecation](https://affiliate-program.amazon.com/creatorsapi/docs/en-us/paapiv5-deprecation)
 
-Für den Zugriff ist ein final akzeptiertes Amazon-PartnerNet-/Associates-Konto nötig. Amazon nennt aktuell mindestens zehn qualifizierte Verkäufe in den vergangenen 30 Tagen als Voraussetzung für den API-Zugriff. Die Creators-API-Zugangsdaten werden in Associates Central unter **Tools → Creators API** erzeugt. Alte AWS-/PA-API-Keys funktionieren nicht.
+Access requires a fully accepted Amazon Associates account. Amazon currently requires at least ten qualifying sales in the past 30 days for API access. Creators API credentials are created in Associates Central under **Tools → Creators API**. Old AWS/PA-API keys do not work.
 
-## Benötigte Umgebungsvariablen
+## Required environment variables
 
-| Variable | Bedeutung | Deutschland |
+| Variable | Meaning | Germany |
 |---|---|---|
-| `AMAZON_CREDENTIAL_ID` | Creators API Credential ID | erforderlich |
-| `AMAZON_CREDENTIAL_SECRET` | Creators API Secret | erforderlich |
-| `AMAZON_CREDENTIAL_VERSION` | bestimmt den OAuth-Endpunkt | `3.2` |
-| `AMAZON_PARTNER_TAG` | PartnerNet Tracking-ID | erforderlich |
-| `AMAZON_MARKETPLACE` | Ziel-Marktplatz | `www.amazon.de` |
-| `PUSHOVER_APP_TOKEN` | API-Token deiner Pushover-Anwendung | erforderlich |
-| `PUSHOVER_USER_KEY` | Pushover User/Group Key | erforderlich |
-| `DEFAULT_CHECK_INTERVAL_MINUTES` | Startwert des Intervalls | optional, `60` |
-| `DEFAULT_PRICE_THRESHOLD_PERCENT` | Startwert der Preisschwelle in Prozent (`0` = jede Änderung) | optional, `10` |
-| `MAX_WATCHLIST_SIZE` | maximale Anzahl ASINs | optional, `500` |
-| `TZ` | Anzeigezeitzone inklusive Sommerzeit | optional, `Europe/Berlin` |
+| `AMAZON_CREDENTIAL_ID` | Creators API Credential ID | required |
+| `AMAZON_CREDENTIAL_SECRET` | Creators API Secret | required |
+| `AMAZON_CREDENTIAL_VERSION` | determines the OAuth endpoint (`3.1`, `3.2` or `3.3`) | `3.2` |
+| `AMAZON_PARTNER_TAG` | Associates tracking ID | required |
+| `AMAZON_MARKETPLACE` | target marketplace | `www.amazon.de` |
+| `PUSHOVER_APP_TOKEN` | API token of your Pushover application | required |
+| `PUSHOVER_USER_KEY` | Pushover user/group key | required |
+| `DEFAULT_CHECK_INTERVAL_MINUTES` | initial check interval | optional, `60` |
+| `DEFAULT_PRICE_THRESHOLD_PERCENT` | initial price threshold in percent (`0` = every change) | optional, `10` |
+| `MAX_WATCHLIST_SIZE` | maximum number of ASINs | optional, `500` |
+| `TZ` | display time zone including daylight saving time | optional, `Europe/Berlin` |
 
-Zugangsdaten werden nur aus der Container-Umgebung gelesen. Sie landen weder in `config.json` noch in `state.json` und werden nie in der Weboberfläche ausgegeben.
+Credentials are only read from the container environment. They are never written to `config.json` or `state.json` and are never shown in the web interface.
 
-## Installation in ZimaOS
+## Installation on ZimaOS
 
-Voraussetzung: Das Multi-Arch-Image `ghcr.io/vdite/asin-product-watch:latest` wurde durch den mitgelieferten GitHub-Workflow veröffentlicht.
+Prerequisite: the multi-arch image `ghcr.io/vdite/asin-product-watch:latest` has been published by the included GitHub workflow.
 
-1. In ZimaOS **App Store → Benutzerdefinierte App installieren → Import** öffnen.
-2. Den Inhalt von [`zimaos-compose.yml`](zimaos-compose.yml) einfügen.
-3. Vor dem Start die leeren Amazon- und Pushover-Umgebungsvariablen ausfüllen.
-4. Die App installieren und `http://<zima-ip>:8644` öffnen.
-5. Zuerst **Pushover-Testnachricht senden**, dann ASINs hinzufügen.
+1. In ZimaOS, open **App Store → Install a customized app → Import**.
+2. Paste the contents of [`zimaos-compose.yml`](zimaos-compose.yml).
+3. Fill in the empty Amazon and Pushover environment variables before starting.
+4. Install the app and open `http://<zima-ip>:8644`.
+5. First send a **Pushover test message**, then add ASINs.
 
-Persistente Daten liegen unter `/DATA/AppData/asin-product-watch`. Die aktuelle ZimaOS-Verpackung folgt dem offiziellen Compose- plus `x-casaos`-Format.
+Persistent data is stored in `/DATA/AppData/asin-product-watch`. The ZimaOS packaging follows the official Compose plus `x-casaos` format.
 
-### Update von Version 1.0.x
+### Updating from version 1.0.x
 
-Version 1.1.0 verwendet einen neuen App-, Container- und Datenverzeichnisnamen. Vor dem Wechsel die ASIN-Liste aus der alten Oberfläche exportieren und anschließend in das Eingabefeld der neuen Installation kopieren. Die Amazon- und Pushover-Umgebungsvariablen bleiben unverändert.
+Version 1.1.0 uses a new app name, container name and data directory. Before switching, export the ASIN list from the old interface and paste it into the input field of the new installation. The Amazon and Pushover environment variables stay the same.
 
-### Ohne GitHub direkt über Portainer
+### Portainer without GitHub
 
-Das Image kann alternativ vollständig lokal auf dem ZimaOS-Rechner gebaut werden. Die genaue Klickfolge, das spezielle Upload-Dockerfile und die Stack-Datei stehen in [`PORTAINER.md`](PORTAINER.md). Dabei ist keine Registry nötig.
+You can also build the image entirely on the ZimaOS machine. The exact steps, the special upload Dockerfile and the stack file are described in [`PORTAINER.md`](PORTAINER.md) (in German). No registry is needed.
 
-Für Portainer mit dem bereits veröffentlichten GHCR-Image steht [`portainer-ghcr-stack.yml`](portainer-ghcr-stack.yml) bereit. Der lokale [`portainer-stack.yml`](portainer-stack.yml) enthält dagegen absichtlich `pull_policy: never` und darf nicht lediglich durch Austausch des Image-Namens auf GHCR umgestellt werden.
+For Portainer with the already published GHCR image, use [`portainer-ghcr-stack.yml`](portainer-ghcr-stack.yml). The local [`portainer-stack.yml`](portainer-stack.yml), on the other hand, deliberately contains `pull_policy: never` and must not be switched to GHCR just by changing the image name.
 
-## Lokales Docker Compose
+## Local Docker Compose
 
 ```bash
 cp .env.example .env
-# .env ausfüllen
+# fill in .env
 docker compose up -d --build
 ```
 
-Danach `http://localhost:8644` öffnen. Logs und Healthcheck:
+Then open `http://localhost:8644`. Logs and health check:
 
 ```bash
 docker compose logs -f
 docker inspect --format '{{json .State.Health}}' asin-product-watch
 ```
 
-## Image über GitHub veröffentlichen
+## Publishing the image via GitHub
 
-Der Workflow [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml) baut bei einem Push auf `main` Images für `linux/amd64` und `linux/arm64` und veröffentlicht sie in GHCR. Beim ersten Lauf muss das erzeugte Package gegebenenfalls in GitHub auf **Public** gestellt werden, damit ZimaOS es ohne Registry-Login laden kann.
+The workflow [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml) builds images for `linux/amd64` and `linux/arm64` on every push to `main` and publishes them to GHCR. After the first run you may have to set the created package to **Public** on GitHub so that ZimaOS can pull it without a registry login.
 
-## Daten und Verhalten
+## Data and behavior
 
-- `config.json`: Watchlist, Intervall, Preisschwelle und CSRF-Token
-- `state.json`: frischer Produktstand, Ereignisse und ausstehende Pushover-Nachrichten
-- GetItems wird in Batches von maximal zehn ASINs aufgerufen.
-- Zwischen mehreren Batches wartet die App mindestens eine Sekunde, passend zum anfänglichen Amazon-Limit von höchstens einem Request pro Sekunde.
-- Ein kompletter API-/Netzwerkfehler ändert keinen Produktstand und löst deshalb keine falsche „nicht verfügbar“-Meldung aus.
-- Ein erfolgreiches GetItems-Ergebnis, in dem eine ASIN als `ItemNotAccessible` gemeldet oder nicht zurückgegeben wird, gilt als nicht verfügbar bzw. nicht zugänglich.
-- Fehlt `offersV2.listings` oder liefert Amazon lediglich einen `OUT_OF_STOCK`-Platzhalter ohne Preis und Verkäufer, zeigt die App gelb „kein Featured Offer in der API“ statt „nicht auf Lager“. Erst zwei aufeinanderfolgende Prüfungen ohne Featured Offer erzeugen eine Warnung. Die Amazon-Webseite kann für eine konkrete Lieferadresse trotzdem ein Angebot anzeigen.
-- Amazon-Produktdaten, Bild-URLs, Ereignisse und ausstehende Nachrichten werden spätestens nach 24 Stunden entfernt, wenn sie nicht erfolgreich über die API erneuert wurden. ASINs bleiben erhalten.
-- Preisänderungen werden erst gemeldet, wenn sie die in der Weboberfläche einstellbare Schwelle erreichen (Standard 10 %, `0` meldet jede Änderung). Verglichen wird mit dem zuletzt gemeldeten Preis, sodass sich viele kleine Schritte aufsummieren. Wegen der 24-Stunden-Regel verfällt dieser Vergleichspreis, wenn er einen Tag lang nicht bestätigt wurde; dann gilt der zuletzt abgerufene Preis als neuer Ausgangswert. Ein verschwundener oder neu auftauchender Preis und ein Währungswechsel werden immer gemeldet.
-- Das konfigurierbare Prüfintervall ist deshalb auf höchstens 1440 Minuten begrenzt; standardmäßig wird stündlich aktualisiert.
+- `config.json`: watchlist, interval, price threshold and CSRF token
+- `state.json`: latest product data, events and pending Pushover notifications
+- GetItems is called in batches of at most ten ASINs.
+- Between batches the app waits at least one second, matching Amazon's initial limit of at most one request per second.
+- A complete API or network failure does not change any product data and therefore does not trigger a false "unavailable" notification.
+- If a successful GetItems response reports an ASIN as `ItemNotAccessible` or does not return it, the product counts as unavailable or not accessible.
+- If `offersV2.listings` is missing or Amazon only returns an `OUT_OF_STOCK` placeholder without price and seller, the app shows a yellow "no Featured Offer in the API" instead of "out of stock". Only two consecutive checks without a Featured Offer trigger a warning. The Amazon website may still show an offer for a specific delivery address.
+- Amazon product data, image URLs, events and pending notifications are removed after 24 hours at the latest if they have not been successfully refreshed through the API. ASINs are kept.
+- Price changes are only reported once they reach the threshold set in the web interface (default 10 %, `0` reports every change). The comparison is made against the last reported price, so many small steps add up. Because of the 24-hour rule, this reference price expires if it has not been confirmed for a day; the most recently fetched price then becomes the new baseline. A price that disappears or newly appears and a currency change are always reported.
+- Changes to the availability message, such as "Nur noch 4 auf Lager" becoming "Nur noch 5 auf Lager", are always reported. The price threshold does not apply to them.
+- The configurable check interval is therefore limited to at most 1440 minutes; by default the app checks every hour.
 
-Die Weboberfläche besitzt keinen Login. Sie darf ausschließlich im vertrauenswürdigen lokalen Netzwerk erreichbar sein und nicht ins öffentliche Internet freigegeben werden.
+The web interface has no login. It must only be reachable on a trusted local network and must not be exposed to the public internet.
 
-## Lizenz
+## License
 
-Der eigene Quellcode ist unter der [MIT-Lizenz](LICENSE) veröffentlicht. Hinweise zu Python, `tzdata` und den Komponenten des Container-Basisimages stehen in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+The project's own source code is released under the [MIT License](LICENSE). Notes on Python, `tzdata` and the components of the container base image are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
-Die MIT-Lizenz gilt nicht für Produktdaten, Bilder, Marken oder sonstige Inhalte, die über die Creators API bereitgestellt werden. Nutzer benötigen ein eigenes berechtigtes Associates-/PartnerNet-Konto, eigene Zugangsdaten und müssen die für ihren Marktplatz geltenden [Creators-API- und Associates-Bedingungen](https://affiliate-program.amazon.com/creatorsapi/docs/en-us/license-agreement) einhalten. Das Projekt ist unabhängig und wird weder von Amazon betrieben noch unterstützt.
+The MIT License does not apply to product data, images, trademarks or other content provided through the Creators API. Users need their own eligible Associates account, their own credentials and must comply with the [Creators API and Associates terms](https://affiliate-program.amazon.com/creatorsapi/docs/en-us/license-agreement) that apply to their marketplace. This project is independent and is neither operated nor endorsed by Amazon.
 
 ## Tests
 
@@ -128,4 +135,4 @@ python -m unittest discover -s tests -v
 ./scripts/smoke-test.sh
 ```
 
-Der Smoke-Test baut ein lokales Image, startet einen temporären Container auf einem automatisch gewählten freien Port, wartet auf den Docker-Healthcheck, prüft Weboberfläche und `/data` und räumt den Testcontainer anschließend wieder auf.
+The smoke test builds a local image, starts a temporary container on an automatically chosen free port, waits for the Docker health check, checks the web interface and `/data`, and then removes the test container again.
