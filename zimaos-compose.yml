@@ -52,10 +52,10 @@ x-casaos:
   architectures:
     - amd64
     - arm64
-  version: "1.2.0"
-  update_at: "2026-11-07"
+  version: "1.3.0"
+  update_at: "2026-12-10"
   release_notes:
-    en_US: Adds a configurable price change threshold (default 10 %) so small price fluctuations no longer trigger notifications; input accepts plain ASINs only; fixes a false recovery notice for vanished products.
-    de_DE: Ergänzt eine einstellbare Preisschwelle (Standard 10 %), damit kleine Preisschwankungen keine Nachrichten mehr auslösen; Eingabe nur noch als ASIN; behebt eine falsche Entwarnung bei verschwundenen Produkten.
+    en_US: Stock changes can now be ignored per product, so sellers that constantly change their stock figures no longer trigger notifications; out of stock, price and seller changes are still reported.
+    de_DE: Bestandsänderungen lassen sich jetzt pro Produkt ignorieren, damit Händler mit ständig wechselnden Stückzahlen keine Nachrichten mehr auslösen; nicht auf Lager, Preis und Verkäufer werden weiter gemeldet.
   repo: https://github.com/vdite/asin-product-watch
   docs: https://github.com/vdite/asin-product-watch#readme

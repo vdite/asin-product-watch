@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 APP_NAME = "ASIN Product Watch"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 CONFIG_FILE = DATA_DIR / "config.json"
 STATE_FILE = DATA_DIR / "state.json"
@@ -97,8 +97,12 @@ AVAILABILITY_LABELS = {
     "UNKNOWN": "unbekannt",
 }
 
+# Buyable stock states; switching between them (and changing stock counts) can be muted per ASIN.
+IN_STOCK_TYPES = {"IN_STOCK", "INSTOCK", "IN_STOCK_SCARCE", "INSTOCKSCARCE"}
+
 CONFIG_DEFAULTS = {
     "asins": [],
+    "quiet_stock_asins": [],
     "check_interval_minutes": DEFAULT_INTERVAL,
     "price_threshold_percent": DEFAULT_PRICE_THRESHOLD,
     "csrf_token": "",
@@ -688,11 +692,22 @@ def diff_catalog_data(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
     return changes
 
 
+def stock_noise_only(old: dict[str, Any], new: dict[str, Any]) -> bool:
+    """True when the product is buyable before and after, so only the stock level may differ."""
+    return old.get("availability_type") in IN_STOCK_TYPES and new.get("availability_type") in IN_STOCK_TYPES
+
+
+def quiet_stock_asins(config: dict[str, Any]) -> set[str]:
+    values = config.get("quiet_stock_asins", [])
+    return {str(value).upper() for value in values} if isinstance(values, list) else set()
+
+
 def diff_snapshots(
     old: dict[str, Any],
     new: dict[str, Any],
     price_threshold_percent: float = 0.0,
     price_reference: dict[str, Any] | None = None,
+    ignore_stock_changes: bool = False,
 ) -> list[str]:
     if bool(old.get("accessible")) != bool(new.get("accessible")):
         if new.get("accessible"):
@@ -719,7 +734,10 @@ def diff_snapshots(
         ("condition", "Zustand", short_value),
         ("parent_asin", "Parent-ASIN", short_value),
     ]
+    mute_stock = ignore_stock_changes and stock_noise_only(old, new)
     for field, label, formatter in scalar_fields:
+        if mute_stock and field in {"availability_type", "availability_message"}:
+            continue  # e.g. "Nur noch 4 auf Lager" -> "Nur noch 5 auf Lager"
         if old.get(field) != new.get(field):
             changes.append(f"{label}: {formatter(old.get(field))} → {formatter(new.get(field))}")
 
@@ -895,6 +913,7 @@ def run_check() -> None:
 
         client = AmazonCreatorsClient(settings)
         price_threshold = configured_price_threshold(config)
+        quiet_stock = quiet_stock_asins(config)
         now = utc_now()
         checked = 0
         changed = 0
@@ -976,12 +995,14 @@ def run_check() -> None:
                                 changes.extend(diff_catalog_data(confirmed_snapshot, snapshot))
                         elif previous_streak and confirmed_snapshot:
                             changes = diff_snapshots(
-                                confirmed_snapshot, snapshot, price_threshold, price_reference
+                                confirmed_snapshot, snapshot, price_threshold, price_reference, asin in quiet_stock
                             )
                         elif previous_streak:
                             changes = diff_catalog_data(old_snapshot, snapshot)
                         else:
-                            changes = diff_snapshots(old_snapshot, snapshot, price_threshold, price_reference)
+                            changes = diff_snapshots(
+                                old_snapshot, snapshot, price_threshold, price_reference, asin in quiet_stock
+                            )
                     if snapshot.get("accessible") and not no_featured_offer:
                         price_reported = any(change.startswith(f"{PRICE_LABEL}:") for change in changes)
                         same_price = bool(price_reference) and (
@@ -1062,6 +1083,7 @@ def human_time(value: Any) -> str:
 def render_product_rows(config: dict[str, Any], state: dict[str, Any], settings: AmazonSettings) -> str:
     rows: list[str] = []
     csrf = escaped(config["csrf_token"])
+    quiet_stock = quiet_stock_asins(config)
     for asin in config.get("asins", []):
         entry = state.get("products", {}).get(asin) or {}
         snapshot = entry.get("snapshot") or {}
@@ -1083,6 +1105,9 @@ def render_product_rows(config: dict[str, Any], state: dict[str, Any], settings:
             else '<div class="product-image placeholder">📦</div>'
         )
         url = product_url(asin, snapshot, settings)
+        stock_quiet = asin in quiet_stock
+        stock_label = "Änderungen ignoriert" if stock_quiet else "Änderungen gemeldet"
+        stock_button = "Bestandsänderungen wieder melden" if stock_quiet else "Bestandsänderungen ignorieren"
         error = entry.get("last_error")
         error_html = f'<div class="error-line">{escaped(error)}</div>' if error else ""
         rows.append(
@@ -1099,10 +1124,17 @@ def render_product_rows(config: dict[str, Any], state: dict[str, Any], settings:
                   <span><b>Verkäufer</b> {escaped(snapshot.get('seller') or '–')}</span>
                   <span><b>Geprüft</b> {escaped(human_time(entry.get('last_checked')))}</span>
                   <span><b>Geändert</b> {escaped(human_time(entry.get('last_changed')))}</span>
+                  <span><b>Lagerbestand</b> {escaped(stock_label)}</span>
                 </div>
                 {error_html}
                 <div class="card-actions">
                   <a href="{escaped(url)}" target="_blank" rel="noreferrer noopener">Bei Amazon öffnen ↗</a>
+                  <form method="post" action="/stock-quiet" title="Wechsel zwischen auf Lager und knapper Bestand sowie geänderte Stückzahlen nicht melden. Nicht verfügbar, Preis und Verkäufer werden weiter gemeldet.">
+                    <input type="hidden" name="csrf" value="{csrf}">
+                    <input type="hidden" name="asin" value="{escaped(asin)}">
+                    <input type="hidden" name="quiet" value="{'0' if stock_quiet else '1'}">
+                    <button class="link" type="submit">{escaped(stock_button)}</button>
+                  </form>
                   <form method="post" action="/remove" onsubmit="return confirm('ASIN {escaped(asin)} wirklich entfernen?')">
                     <input type="hidden" name="csrf" value="{csrf}">
                     <input type="hidden" name="asin" value="{escaped(asin)}">
@@ -1163,7 +1195,7 @@ PAGE = """<!doctype html>
     .flash{{border-radius:10px;padding:11px 14px;margin-bottom:16px;border:1px solid var(--line)}} .flash.ok{{background:var(--goodbg);color:var(--good)}} .flash.error{{background:var(--badbg);color:var(--bad)}}
     .status-list{{display:grid;gap:9px}} .status-row{{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:8px}} .status-row:last-child{{border:0;padding:0}} .dot{{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--bad)}} .dot.ok{{background:var(--good)}}
     .product-card{{display:grid;grid-template-columns:92px 1fr;gap:14px;padding:15px 0;border-top:1px solid var(--line)}} .product-card:first-child{{border-top:0;padding-top:2px}} .product-image{{width:92px;height:92px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:10px}} .product-image.placeholder{{display:grid;place-items:center;font-size:30px;background:var(--bg)}} .product-heading{{display:flex;justify-content:space-between;gap:12px;align-items:start}} code{{color:var(--muted);font-size:12px}} .badge{{white-space:nowrap;border-radius:999px;padding:4px 8px;font-size:12px;background:var(--line)}} .badge.good{{background:var(--goodbg);color:var(--good)}} .badge.bad{{background:var(--badbg);color:var(--bad)}} .badge.warn{{background:var(--warnbg);color:var(--warn)}}
-    .facts{{display:grid;grid-template-columns:repeat(2,minmax(120px,1fr));gap:3px 16px;margin:9px 0;color:var(--muted);font-size:13px}} .facts b{{color:var(--text);font-weight:600}} .card-actions{{display:flex;gap:14px;align-items:center;font-size:13px}} a{{color:#2877c7}} .card-actions form{{margin:0}} button.link{{padding:0;background:none;color:#2877c7;font:inherit}} button.danger{{color:var(--bad)}} .error-line{{font-size:12px;color:var(--bad);margin:5px 0;overflow-wrap:anywhere}}
+    .facts{{display:grid;grid-template-columns:repeat(2,minmax(120px,1fr));gap:3px 16px;margin:9px 0;color:var(--muted);font-size:13px}} .facts b{{color:var(--text);font-weight:600}} .card-actions{{display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap;font-size:13px}} a{{color:#2877c7}} .card-actions form{{margin:0}} button.link{{padding:0;background:none;color:#2877c7;font:inherit}} button.danger{{color:var(--bad)}} .error-line{{font-size:12px;color:var(--bad);margin:5px 0;overflow-wrap:anywhere}}
     .events{{list-style:none;margin:0;padding:0}} .events li{{border-top:1px solid var(--line);padding:10px 0}} .events li:first-child{{border:0;padding-top:0}} .events time{{color:var(--muted);font-size:12px}} .sent{{color:var(--good);font-size:12px;margin-left:7px}} .failed,.pending{{color:var(--warn);font-size:12px;margin-left:7px}} .empty{{padding:18px;text-align:center;color:var(--muted);background:var(--bg);border-radius:10px}} .legal-note{{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:11px}} footer{{max-width:1060px;margin:auto;padding:4px 18px 28px;color:var(--muted);font-size:11px}}
     @media(max-width:560px){{.product-card{{grid-template-columns:64px 1fr}}.product-image{{width:64px;height:64px}}.product-heading{{display:block}}.badge{{display:inline-block;margin-top:6px}}.facts{{grid-template-columns:1fr}}.inline{{display:block}}.inline button{{margin-top:8px;width:100%}}}}
   </style>
@@ -1345,6 +1377,7 @@ class Handler(BaseHTTPRequestHandler):
                 asin = form.get("asin", [""])[0].upper()
                 config = load_config()
                 config["asins"] = [value for value in config.get("asins", []) if value != asin]
+                config["quiet_stock_asins"] = sorted(quiet_stock_asins(config) - {asin})
                 save_config(config)
                 with check_lock:
                     state = load_state()
@@ -1374,6 +1407,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.redirect(
                     f"Gespeichert: Prüfintervall {interval} Minuten, "
                     f"Preisänderungen ab {format_threshold(threshold, decimal_comma=True)} %."
+                )
+            elif path == "/stock-quiet":
+                asin = form.get("asin", [""])[0].upper()
+                quiet = form.get("quiet", ["1"])[0] == "1"
+                config = load_config()
+                if asin not in config.get("asins", []):
+                    raise AppError(f"{asin or 'Diese ASIN'} steht nicht auf der Watchlist.")
+                current = quiet_stock_asins(config)
+                config["quiet_stock_asins"] = sorted(current | {asin} if quiet else current - {asin})
+                save_config(config)
+                self.redirect(
+                    f"{asin}: Bestandsänderungen werden ab jetzt ignoriert."
+                    if quiet
+                    else f"{asin}: Bestandsänderungen werden wieder gemeldet."
                 )
             elif path == "/check-now":
                 check_trigger.set()

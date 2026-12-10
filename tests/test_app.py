@@ -490,5 +490,121 @@ class ProductWatchTests(unittest.TestCase):
             finally:
                 app.DATA_DIR, app.CONFIG_FILE, app.STATE_FILE = original
 
+    def _stock_snapshot(self, asin, availability_type, message, price=19.99):
+        snapshot = app.inaccessible_snapshot(asin, "", "")
+        snapshot.update(
+            accessible=True,
+            error_code=None,
+            error_message=None,
+            title="Testprodukt",
+            availability_type=availability_type,
+            availability_message=message,
+            price_amount=price,
+            price_currency="EUR",
+            price_display=f"{price} €",
+            seller="Testshop",
+        )
+        return snapshot
+
+    def test_diff_can_ignore_stock_noise_but_not_real_availability_changes(self):
+        asin = "B09B2SBHQK"
+        four = self._stock_snapshot(asin, "IN_STOCK_SCARCE", "Nur noch 4 auf Lager")
+        five = self._stock_snapshot(asin, "IN_STOCK_SCARCE", "Nur noch 5 auf Lager")
+        plenty = self._stock_snapshot(asin, "IN_STOCK", "Auf Lager")
+        gone = self._stock_snapshot(asin, "OUT_OF_STOCK", "Derzeit nicht verfügbar")
+        self.assertEqual(len(app.diff_snapshots(four, five)), 1)
+        self.assertEqual(app.diff_snapshots(four, five, ignore_stock_changes=True), [])
+        self.assertEqual(app.diff_snapshots(four, plenty, ignore_stock_changes=True), [])
+        out = app.diff_snapshots(four, gone, ignore_stock_changes=True)
+        self.assertTrue(any(line.startswith("Verfügbarkeit:") for line in out))
+        self.assertTrue(any(line.startswith("Verfügbarkeitshinweis:") for line in out))
+        other_seller = dict(five, seller="Anderer Shop")
+        self.assertEqual(
+            app.diff_snapshots(four, other_seller, ignore_stock_changes=True),
+            ["Verkäufer: Testshop → Anderer Shop"],
+        )
+
+    def test_quiet_stock_check_skips_stock_noise_and_reports_out_of_stock(self):
+        with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:
+            original = (app.DATA_DIR, app.CONFIG_FILE, app.STATE_FILE)
+            asin = "B09B2SBHQK"
+            sequence = [
+                self._stock_snapshot(asin, "IN_STOCK_SCARCE", "Nur noch 4 auf Lager"),
+                self._stock_snapshot(asin, "IN_STOCK_SCARCE", "Nur noch 5 auf Lager"),
+                self._stock_snapshot(asin, "IN_STOCK", "Auf Lager"),
+                self._stock_snapshot(asin, "OUT_OF_STOCK", "Derzeit nicht verfügbar"),
+            ]
+            environment = {
+                "AMAZON_CREDENTIAL_ID": "id",
+                "AMAZON_CREDENTIAL_SECRET": "secret",
+                "AMAZON_CREDENTIAL_VERSION": "3.2",
+                "AMAZON_PARTNER_TAG": "tag-21",
+                "AMAZON_MARKETPLACE": "www.amazon.de",
+                "PUSHOVER_APP_TOKEN": "token",
+                "PUSHOVER_USER_KEY": "user",
+            }
+            try:
+                app.DATA_DIR = Path(directory)
+                app.CONFIG_FILE = app.DATA_DIR / "config.json"
+                app.STATE_FILE = app.DATA_DIR / "state.json"
+                app.ensure_storage()
+                config = app.load_config()
+                config["asins"] = [asin]
+                config["quiet_stock_asins"] = [asin]
+                app.save_config(config)
+                messages = []
+                for snapshot in sequence:
+                    with patch.dict(app.os.environ, environment, clear=False), patch.object(
+                        app.AmazonCreatorsClient, "get_items", return_value={asin: snapshot}
+                    ), patch.object(app, "send_pushover") as sender:
+                        app.run_check()
+                        messages.append(sender.call_args.args[1] if sender.called else None)
+                self.assertEqual(messages[:3], [None, None, None])
+                self.assertIn("nicht auf Lager", messages[3])
+                state = app.load_state()
+                self.assertEqual(state["products"][asin]["snapshot"]["availability_type"], "OUT_OF_STOCK")
+            finally:
+                app.DATA_DIR, app.CONFIG_FILE, app.STATE_FILE = original
+
+    def test_stock_quiet_toggle_and_remove_clean_up_config(self):
+        with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:
+            original = (app.DATA_DIR, app.CONFIG_FILE, app.STATE_FILE)
+            asin = "B09B2SBHQK"
+            try:
+                app.DATA_DIR = Path(directory)
+                app.CONFIG_FILE = app.DATA_DIR / "config.json"
+                app.STATE_FILE = app.DATA_DIR / "state.json"
+                app.ensure_storage()
+                config = app.load_config()
+                config["asins"] = [asin]
+                app.save_config(config)
+                self.assertIn("Bestandsänderungen ignorieren", app.render_page())
+
+                def post(path, **fields):
+                    handler = app.Handler.__new__(app.Handler)
+                    handler.path = path
+                    form = {"csrf": [app.load_config()["csrf_token"]], **{k: [v] for k, v in fields.items()}}
+                    handler.read_form = lambda: form
+                    redirects = []
+                    handler.redirect = lambda message="", error=False: redirects.append((message, error))
+                    handler.do_POST()
+                    return redirects[0]
+
+                message, error = post("/stock-quiet", asin=asin, quiet="1")
+                self.assertFalse(error)
+                self.assertEqual(app.load_config()["quiet_stock_asins"], [asin])
+                page = app.render_page()
+                self.assertIn("Bestandsänderungen wieder melden", page)
+                self.assertIn("Änderungen ignoriert", page)
+                message, error = post("/stock-quiet", asin="B000000001", quiet="1")
+                self.assertTrue(error)
+                post("/stock-quiet", asin=asin, quiet="0")
+                self.assertEqual(app.load_config()["quiet_stock_asins"], [])
+                post("/stock-quiet", asin=asin, quiet="1")
+                post("/remove", asin=asin)
+                self.assertEqual(app.load_config()["quiet_stock_asins"], [])
+            finally:
+                app.DATA_DIR, app.CONFIG_FILE, app.STATE_FILE = original
+
 if __name__ == "__main__":
     unittest.main()

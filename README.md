@@ -110,7 +110,7 @@ The workflow [`.github/workflows/docker-publish.yml`](.github/workflows/docker-p
 
 ## Data and behavior
 
-- `config.json`: watchlist, interval, price threshold and CSRF token
+- `config.json`: watchlist, interval, price threshold, products with ignored stock changes and CSRF token
 - `state.json`: latest product data, events and pending Pushover notifications
 - GetItems is called in batches of at most ten ASINs.
 - Between batches the app waits at least one second, matching Amazon's initial limit of at most one request per second.
@@ -119,7 +119,7 @@ The workflow [`.github/workflows/docker-publish.yml`](.github/workflows/docker-p
 - If `offersV2.listings` is missing or Amazon only returns an `OUT_OF_STOCK` placeholder without price and seller, the app shows a yellow "no Featured Offer in the API" instead of "out of stock". Only two consecutive checks without a Featured Offer trigger a warning. The Amazon website may still show an offer for a specific delivery address.
 - Amazon product data, image URLs, events and pending notifications are removed after 24 hours at the latest if they have not been successfully refreshed through the API. ASINs are kept.
 - Price changes are only reported once they reach the threshold set in the web interface (default 10 %, `0` reports every change). The comparison is made against the last reported price, so many small steps add up. Because of the 24-hour rule, this reference price expires if it has not been confirmed for a day; the most recently fetched price then becomes the new baseline. A price that disappears or newly appears and a currency change are always reported.
-- Changes to the availability message, such as "Nur noch 4 auf Lager" becoming "Nur noch 5 auf Lager", are always reported. The price threshold does not apply to them.
+- Changes to the availability message, such as "Nur noch 4 auf Lager" becoming "Nur noch 5 auf Lager" (only 4 vs. 5 left in stock), are reported by default. The price threshold does not apply to them. Some sellers change their stock figures constantly. **Bestandsänderungen ignorieren** (ignore stock changes) turns this off per product: as long as the product is in stock or in scarce stock, the app then reports neither changed stock counts nor switches between "auf Lager" (in stock) and "knapper Bestand" (scarce stock). Out of stock, unavailable, a missing Featured Offer, price, seller and catalog changes are still reported. The selection is stored in `config.json` under `quiet_stock_asins`.
 - The configurable check interval is therefore limited to at most 1440 minutes; by default the app checks every hour.
 
 The web interface has no login. It must only be reachable on a trusted local network and must not be exposed to the public internet.
